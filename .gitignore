@@ -1,0 +1,13 @@
+# Реальная конфигурация с личными данными — не коммитить!
+config.yaml
+
+# Профиль Chrome бота (куки, сессия)
+chrome-profile/
+*.log
+logs/
+
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
