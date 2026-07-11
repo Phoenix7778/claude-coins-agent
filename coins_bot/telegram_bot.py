@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 import re
@@ -118,12 +119,21 @@ async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         "3) Подтверди — покупка встанет в расписание.\n\n"
         "Команды:\n"
         "/list — показать запланированные покупки и отменить любую\n"
-        "/cancel — то же, что /list\n\n"
+        "/cancel — то же, что /list\n"
+        "/stop — остановить бота\n\n"
         "Важно: Chrome бота должен быть запущен и залогинен на сайте "
         "(на компьютере: python -m coins_bot login). В момент старта будь на связи — "
         "если выскочит капча, я попрошу тебя кликнуть галочку в Chrome.",
         parse_mode=ParseMode.HTML,
     )
+
+
+async def cmd_stop(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    cfg: Config = ctx.bot_data["cfg"]
+    if not _authorized(update, cfg):
+        return
+    await update.message.reply_text("🛑 Бот остановлен.")
+    asyncio.create_task(ctx.application.stop())
 
 
 async def cmd_list(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
@@ -403,6 +413,7 @@ def build_application(cfg: Config) -> Application:
 
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("help", cmd_help))
+    app.add_handler(CommandHandler("stop", cmd_stop))
     app.add_handler(CommandHandler("list", cmd_list))
     # conv раньше глобального /cancel: пока идёт диалог, /cancel гасит его,
     # а вне диалога проваливается дальше к списку покупок.

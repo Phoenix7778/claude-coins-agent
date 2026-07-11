@@ -97,7 +97,7 @@ async def _wait_turnstile_or_cart(page: Page, timeout_s: float) -> str:
             return "cart"
         if await is_visible(page, TURNSTILE_IFRAME):
             return "turnstile"
-        await asyncio.sleep(0.15)
+        await asyncio.sleep(0.05)
     return "timeout"
 
 
@@ -142,20 +142,34 @@ async def snipe_product(page: Page, url: str, cfg: Config, deadline_ts: float,
                         break
                 continue
 
-            # 2. Ищем кнопку «Купити» (даём ей до 2 секунд на отрисовку).
+            # 2. Ищем кнопку «Купити».
+            # Первая итерация: страница устарела с момента прогрева (2 мин назад) —
+            # кнопки точно нет, не ждём 2 с, сразу перезагружаем без паузы.
+            # prefire_ms как раз рассчитан так, чтобы reload-запрос долетел к серверу
+            # ровно к 10:00. Ждать на старой странице — значит терять эти миллисекунды.
             btn = None
-            btn_deadline = time.monotonic() + 2.0
+            btn_wait = 0.1 if attempt == 1 else 2.0
+            btn_deadline = time.monotonic() + btn_wait
             while time.monotonic() < btn_deadline:
+                if await is_visible(page, IN_CART_LINK):
+                    return True
                 el = await page.query_selector(BUY_BUTTON)
                 if el and await el.is_visible():
                     btn = el
                     break
-                if await is_visible(page, IN_CART_LINK):
-                    return True
-                await asyncio.sleep(0.1)
+                await asyncio.sleep(0.05)
 
             if btn is None:
-                # Кнопки нет: продажи ещё не начались или всё распродано.
+                # Первая попытка: немедленная перезагрузка, jitter не нужен —
+                # страница и так уже «остыла», Cloudflare не заподозрит спам.
+                if attempt == 1:
+                    log.info("[%s] Первая попытка: немедленная перезагрузка (страница со старта прогрева).", url)
+                    try:
+                        await page.reload(wait_until="domcontentloaded", timeout=15000)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    continue
+
                 pause = random.uniform(*cfg.reload_jitter)
                 log.info("[%s] Попытка %d: кнопки «Купити» нет, обновляю через %.2f с",
                          url, attempt, pause)
