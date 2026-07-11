@@ -205,7 +205,8 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("login", help="открыть Chrome для входа в аккаунт (один раз)")
     sub.add_parser("check", help="проверить логин и доступность страниц товара")
-    run_p = sub.add_parser("run", help="дождаться времени старта и купить")
+    sub.add_parser("serve", help="запустить телеграм-бота (управление покупками)")
+    run_p = sub.add_parser("run", help="разовая покупка из config.yaml (без телеграма)")
     run_p.add_argument("--now", action="store_true",
                        help="не ждать buy_time, начать попытки покупки немедленно")
     args = parser.parse_args()
@@ -216,6 +217,10 @@ def main() -> None:
         code = asyncio.run(cmd_login(cfg))
     elif args.command == "check":
         code = asyncio.run(cmd_check(cfg))
+    elif args.command == "serve":
+        from .telegram_bot import run as run_bot
+        run_bot(cfg)  # блокирующий: сам управляет event loop
+        code = 0
     else:
         code = asyncio.run(cmd_run(cfg, now=args.now))
     sys.exit(code)

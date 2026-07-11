@@ -6,6 +6,10 @@ chrome-profile/
 *.log
 logs/
 
+# Локальные запланированные покупки
+purchases.json
+purchases.tmp
+
 __pycache__/
 *.pyc
 .venv/

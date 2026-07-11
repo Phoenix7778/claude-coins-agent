@@ -104,3 +104,42 @@ async def ensure_chrome(p: Playwright, cfg: ChromeConfig,
         proc = launch_chrome(cfg, start_url)
         browser, context = await connect_cdp(p, cfg)
     return browser, context, proc
+
+
+class BrowserManager:
+    """Держит один общий Chrome (с профилем-логином) на весь процесс бота.
+
+    Ленивая инициализация: браузер поднимается при первой покупке и дальше
+    переиспользуется для всех вкладок.
+    """
+
+    def __init__(self, playwright: Playwright, cfg: ChromeConfig) -> None:
+        self._pw = playwright
+        self._cfg = cfg
+        self._browser: Browser | None = None
+        self._context: BrowserContext | None = None
+        self._lock = asyncio.Lock()
+
+    async def context(self) -> BrowserContext:
+        async with self._lock:
+            if self._context is not None and self._browser is not None and self._browser.is_connected():
+                return self._context
+            browser, context, _ = await ensure_chrome(self._pw, self._cfg, "about:blank")
+            self._browser, self._context = browser, context
+            return context
+
+    async def new_page(self):
+        ctx = await self.context()
+        # переиспользуем пустую вкладку, если она есть
+        for pg in ctx.pages:
+            if pg.url in ("about:blank", "chrome://newtab/", "chrome://new-tab-page/"):
+                return pg
+        return await ctx.new_page()
+
+    async def is_ready(self) -> bool:
+        try:
+            await self.context()
+            return True
+        except Exception as e:  # noqa: BLE001
+            log.warning("Chrome недоступен: %s", e)
+            return False

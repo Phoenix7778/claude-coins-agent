@@ -14,11 +14,17 @@ import asyncio
 import logging
 import random
 import time
+from typing import Awaitable, Callable, Optional
 
 from playwright.async_api import Page
 
 from . import alerts
 from .config import Config
+
+# Асинхронный колбэк, который вызывается, когда обнаружена капча
+# (чтобы, например, прислать уведомление в Telegram). Не чаще раза в 20 с.
+CaptchaCallback = Optional[Callable[[], Awaitable[None]]]
+_CAPTCHA_NOTIFY_GAP = 20.0
 
 log = logging.getLogger(__name__)
 
@@ -95,11 +101,27 @@ async def _wait_turnstile_or_cart(page: Page, timeout_s: float) -> str:
     return "timeout"
 
 
-async def snipe_product(page: Page, url: str, cfg: Config, deadline_ts: float) -> bool:
+async def snipe_product(page: Page, url: str, cfg: Config, deadline_ts: float,
+                        on_captcha: CaptchaCallback = None,
+                        quantity: int | None = None) -> bool:
     """Пытается положить товар в корзину, пока не выйдет время (monotonic deadline).
 
-    Возвращает True, если товар в корзине.
+    on_captcha — необязательный async-колбэк, вызывается при обнаружении капчи
+    (например, чтобы прислать уведомление в Telegram). Возвращает True при успехе.
     """
+    if quantity is None:
+        quantity = cfg.quantity
+    last_captcha_notice = 0.0
+
+    async def _captcha_alert() -> None:
+        nonlocal last_captcha_notice
+        if on_captcha is not None and time.monotonic() - last_captcha_notice > _CAPTCHA_NOTIFY_GAP:
+            last_captcha_notice = time.monotonic()
+            try:
+                await on_captcha()
+            except Exception as e:  # noqa: BLE001
+                log.warning("Колбэк капчи упал: %s", e)
+
     attempt = 0
     while time.monotonic() < deadline_ts:
         attempt += 1
@@ -113,6 +135,7 @@ async def snipe_product(page: Page, url: str, cfg: Config, deadline_ts: float) -
             if await looks_like_cf_challenge(page):
                 log.warning("[%s] Cloudflare-проверка! Кликните её в окне Chrome.", url)
                 asyncio.create_task(alerts.beep(times=5))
+                await _captcha_alert()
                 for _ in range(600):
                     await asyncio.sleep(0.5)
                     if not await looks_like_cf_challenge(page):
@@ -144,7 +167,7 @@ async def snipe_product(page: Page, url: str, cfg: Config, deadline_ts: float) -
                 continue
 
             # 3. Кнопка есть — количество и КЛИК.
-            await _try_set_quantity(page, cfg.quantity)
+            await _try_set_quantity(page, quantity)
             t_click = time.time()
             await btn.click()
             log.info("[%s] КЛИК по «Купити» (%.3f)", url, t_click)
@@ -155,6 +178,7 @@ async def snipe_product(page: Page, url: str, cfg: Config, deadline_ts: float) -
             if outcome == "turnstile":
                 log.warning("[%s] КАПЧА (Turnstile)! Кликните галочку в окне Chrome!", url)
                 asyncio.create_task(alerts.beep(times=8, interval=0.25))
+                await _captcha_alert()
                 # человек решает капчу; ждём подтверждения корзины до 2 минут
                 solve_deadline = time.monotonic() + 120
                 while time.monotonic() < solve_deadline:

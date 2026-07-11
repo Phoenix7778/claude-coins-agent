@@ -22,6 +22,9 @@ class ChromeConfig:
 class TelegramConfig:
     bot_token: str = ""
     chat_id: str = ""
+    # Кто имеет право управлять ботом. Пусто = откроется первому написавшему
+    # (бот подскажет твой id, чтобы ты его сюда вписала и закрыла доступ).
+    allowed_user_ids: list[int] = field(default_factory=list)
 
     @property
     def enabled(self) -> bool:
@@ -38,6 +41,7 @@ class Config:
     prefire_ms: int = 150
     give_up_after_seconds: int = 300
     reload_jitter: tuple[float, float] = (0.4, 1.0)
+    store_file: str = "purchases.json"
     ntp_servers: list[str] = field(default_factory=lambda: [
         "time.cloudflare.com", "time.google.com", "pool.ntp.org",
     ])
@@ -62,6 +66,7 @@ def load_config(path: str) -> Config:
     cfg.arm_lead_seconds = int(raw.get("arm_lead_seconds", cfg.arm_lead_seconds))
     cfg.prefire_ms = int(raw.get("prefire_ms", cfg.prefire_ms))
     cfg.give_up_after_seconds = int(raw.get("give_up_after_seconds", cfg.give_up_after_seconds))
+    cfg.store_file = str(raw.get("store_file", cfg.store_file))
 
     jitter = raw.get("reload_jitter", list(cfg.reload_jitter))
     if isinstance(jitter, (list, tuple)) and len(jitter) == 2:
@@ -79,8 +84,10 @@ def load_config(path: str) -> Config:
     )
 
     tg = raw.get("telegram") or {}
+    allowed = tg.get("allowed_user_ids") or []
     cfg.telegram = TelegramConfig(
         bot_token=str(tg.get("bot_token", "") or ""),
         chat_id=str(tg.get("chat_id", "") or ""),
+        allowed_user_ids=[int(x) for x in allowed],
     )
     return cfg
